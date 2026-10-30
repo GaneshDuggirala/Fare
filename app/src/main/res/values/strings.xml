@@ -1,4 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ride Fare Filter</string>
-    <string name="accessibility_description">Reads visible text from ride-offer screens to notify you when a fare meets your minimum. It does not accept rides.</string>
+
+    <string name="accessibility_description">
+        Reads visible text in selected driver apps to identify fares.
+        When Auto Accept is enabled, it may tap a clearly labelled
+        Accept button when a detected fare meets your minimum.
+    </string>
 </resources>
