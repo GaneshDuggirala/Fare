@@ -7,70 +7,244 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 class RideOfferAccessibilityService : AccessibilityService() {
-    private var lastAlertKey: String = ""
-    private var lastAlertAt: Long = 0L
+
+    private var lastAlertKey = ""
+    private var lastAlertAt = 0L
+
+    private var lastAutoActionAt = 0L
+    private var lastAutoActionKey = ""
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val packageName = event.packageName?.toString().orEmpty()
-        if (packageName == this.packageName) return
 
-        // Restrict scanning to likely driver apps. Confirm package names on your own phone.
-        val appLooksRelevant = listOf("uber", "ola", "rapido", "rapido").any {
-            packageName.lowercase(Locale.ROOT).contains(it)
+        val pkg = event.packageName?.toString().orEmpty()
+
+        if (pkg.isBlank() || pkg == packageName) return
+
+        val app = identifyApp(pkg) ?: return
+
+        val prefs = getSharedPreferences("ride_filter", MODE_PRIVATE)
+
+        if (!prefs.getBoolean("${app.key}_enabled", true)) return
+
+        val root = rootInActiveWindow
+        val screen = StringBuilder()
+
+        event.text?.forEach {
+            screen.append(it).append(' ')
         }
-        if (!appLooksRelevant) return
 
-        val text = StringBuilder()
-        event.text?.forEach { text.append(it).append(' ') }
-        rootInActiveWindow?.let { root ->
-            collectText(root, text, 0)
-            root.recycle()
+        event.contentDescription?.toString()?.let {
+            screen.append(it).append(' ')
         }
-        val screenText = text.toString()
-        val fare = extractFare(screenText) ?: return
-        val minFare = getSharedPreferences("ride_filter", MODE_PRIVATE).getInt("minimum_fare", 200)
-        if (fare < minFare) return
 
-        val key = "$packageName:$fare:${screenText.hashCode()}"
+        if (root != null) {
+            collectText(root, screen, 0)
+        }
+
+        val fullText = screen.toString()
+        val fare = extractFare(fullText)
+
+        if (fare == null) {
+            root?.recycle()
+            return
+        }
+
+        val minimum = prefs.getInt("minimum_fare", 200)
+
+        if (fare < minimum) {
+            root?.recycle()
+            return
+        }
+
+        val normalized = fullText
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        val offerKey = "$pkg:$fare:${normalized.hashCode()}"
         val now = System.currentTimeMillis()
-        if (key == lastAlertKey && now - lastAlertAt < 15_000) return
-        if (now - lastAlertAt < 4_000) return
-        lastAlertKey = key
-        lastAlertAt = now
 
-        FareNotifications.show(
-            this,
-            "Ride fare meets your minimum",
-            "Detected fare: ₹$fare (minimum ₹$minFare). Check the offer yourself."
-        )
+        // Avoid repeated notifications for the same screen.
+        if (
+            offerKey != lastAlertKey ||
+            now - lastAlertAt >= 20_000L
+        ) {
+            lastAlertKey = offerKey
+            lastAlertAt = now
+
+            FareNotifications.show(
+                this,
+                "${app.label} offer meets minimum",
+                "Detected fare: ₹$fare (minimum ₹$minimum). " +
+                    "Auto Accept: " +
+                    if (
+                        prefs.getBoolean("auto_accept_enabled", false)
+                    ) "ON." else "OFF."
+            )
+        }
+
+        // Experimental: only attempt a tap if Auto Accept is enabled.
+        val autoOn = prefs.getBoolean("auto_accept_enabled", false)
+
+        if (
+            autoOn &&
+            root != null &&
+            now - lastAutoActionAt >= 8_000L &&
+            offerKey != lastAutoActionKey
+        ) {
+            if (clickClearlyLabelledAccept(root)) {
+                lastAutoActionAt = now
+                lastAutoActionKey = offerKey
+
+                FareNotifications.show(
+                    this,
+                    "${app.label}: Accept button tapped",
+                    "An Accept button was tapped for a detected ₹$fare offer. " +
+                        "Check the driver app to confirm whether the ride was accepted."
+                )
+            }
+        }
+
+        root?.recycle()
     }
 
-    private fun collectText(node: AccessibilityNodeInfo, output: StringBuilder, depth: Int) {
-        if (depth > 18) return
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { output.append(it).append(' ') }
-        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { output.append(it).append(' ') }
+    private data class DriverApp(
+        val key: String,
+        val label: String
+    )
+
+    private fun identifyApp(pkg: String): DriverApp? {
+        val name = pkg.lowercase(Locale.ROOT)
+
+        return when {
+            name.contains("rapido") ->
+                DriverApp("rapido", "Rapido Captain")
+
+            name.contains("uber") ->
+                DriverApp("uber", "Uber Driver")
+
+            name.contains("oladriver") ||
+            name.contains("ola.driver") ||
+            name.endsWith("olacabs.driver") ->
+                DriverApp("ola", "Ola Driver")
+
+            else -> null
+        }
+    }
+
+    private fun collectText(
+        node: AccessibilityNodeInfo,
+        output: StringBuilder,
+        depth: Int
+    ) {
+        if (depth > 20) return
+
+        node.text?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { output.append(it).append(' ') }
+
+        node.contentDescription?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { output.append(it).append(' ') }
+
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
+
             collectText(child, output, depth + 1)
             child.recycle()
         }
     }
 
-    private fun extractFare(raw: String): Int? {
-        val text = raw.replace(',', ' ')
-        // Conservative first pass: only match a number near ₹/Rs/Rs. to reduce false alerts.
-        val patterns = listOf(
-            Pattern.compile("(?:₹|\\bINR\\b|\\bRs\\.?\\s*)\\s*(\\d{2,5})(?:\\.\\d{1,2})?", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(\\d{2,5})(?:\\.\\d{1,2})?\\s*(?:₹|\\bINR\\b|\\bRs\\.?\\b)", Pattern.CASE_INSENSITIVE)
+    private fun clickClearlyLabelledAccept(
+        node: AccessibilityNodeInfo
+    ): Boolean {
+        val label = listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString()
+        ).joinToString(" ").trim().lowercase(Locale.ROOT)
+
+        val acceptLabel = label.matches(
+            Regex(
+                "(?:accept|accept ride|accept trip|accept request|" +
+                "accept booking|take ride|confirm ride)"
+            )
         )
-        for (pattern in patterns) {
-            val matcher = pattern.matcher(text)
-            while (matcher.find()) {
-                val amount = matcher.group(1)?.toDoubleOrNull()?.toInt() ?: continue
-                if (amount in 1..100000) return amount
+
+        if (acceptLabel && node.isEnabled) {
+            if (
+                node.isClickable &&
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ) {
+                return true
+            }
+
+            var parent = node.parent
+            var depth = 0
+
+            while (parent != null && depth < 5) {
+                val clicked =
+                    parent.isEnabled &&
+                    parent.isClickable &&
+                    parent.performAction(
+                        AccessibilityNodeInfo.ACTION_CLICK
+                    )
+
+                val next = parent.parent
+                parent.recycle()
+
+                if (clicked) return true
+
+                parent = next
+                depth++
             }
         }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+
+            val clicked = clickClearlyLabelledAccept(child)
+            child.recycle()
+
+            if (clicked) return true
+        }
+
+        return false
+    }
+
+    private fun extractFare(raw: String): Int? {
+        val text = raw
+            .replace('\u00a0', ' ')
+            .replace(",", "")
+
+        val patterns = listOf(
+            Pattern.compile(
+                "(?:₹|\\bINR\\b|\\bRs\\.?\\s*)" +
+                "\\s*(\\d{2,5})(?:\\.\\d{1,2})?",
+                Pattern.CASE_INSENSITIVE
+            ),
+            Pattern.compile(
+                "(\\d{2,5})(?:\\.\\d{1,2})?" +
+                "\\s*(?:₹|\\bINR\\b|\\bRs\\.?)",
+                Pattern.CASE_INSENSITIVE
+            )
+        )
+
+        for (pattern in patterns) {
+            val matcher = pattern.matcher(text)
+
+            while (matcher.find()) {
+                val amount = matcher.group(1)
+                    ?.toDoubleOrNull()
+                    ?.toInt()
+                    ?: continue
+
+                if (amount in 20..10000) {
+                    return amount
+                }
+            }
+        }
+
         return null
     }
 
