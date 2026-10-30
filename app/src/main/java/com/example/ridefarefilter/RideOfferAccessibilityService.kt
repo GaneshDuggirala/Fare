@@ -7,348 +7,119 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 class RideOfferAccessibilityService : AccessibilityService() {
+    private var lastAlertKey = ""
+    private var lastAlertAt = 0L
+    private var lastAutoAcceptAt = 0L
 
-    private var lastAlertKey: String = ""
-    private var lastAlertAt: Long = 0L
-    private var lastAutoAcceptAt: Long = 0L
-
-    private val earningsKeywords = listOf(
-        "total earnings",
-        "total earning",
-        "today's earnings",
-        "todays earnings",
-        "today earnings",
-        "weekly earnings",
-        "monthly earnings",
-        "earnings summary",
-        "earning summary",
-        "my earnings",
-        "earnings",
-        "earning history"
-    )
-
-    private val rideKeywords = listOf(
-        "accept",
-        "pickup",
-        "drop location",
-        "drop-off",
-        "ride request",
-        "new ride",
-        "new booking",
-        "trip request",
-        "distance",
-        "minutes away",
-        "km away",
-        "ride fare",
-        "customer"
-    )
-
-    private val acceptLabels = setOf(
-        "accept",
-        "accept ride",
-        "accept trip",
-        "accept request",
-        "accept booking",
-        "take ride"
-    )
+    private val earningsTerms = listOf("total earnings", "total earning", "today's earnings", "todays earnings", "today earnings", "weekly earnings", "monthly earnings", "earnings summary", "earning summary", "my earnings", "earning history")
+    private val rideTerms = listOf("pickup", "drop location", "drop-off", "ride request", "new ride", "new booking", "trip request", "minutes away", "km away", "ride fare", "customer")
+    private val acceptLabels = setOf("accept", "accept ride", "accept trip", "accept request", "accept booking", "take ride")
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg == packageName) return
+        val p = getSharedPreferences("ride_filter", MODE_PRIVATE)
+        val lowerPkg = pkg.lowercase(Locale.ROOT)
+        val isRapido = lowerPkg.contains("rapido")
+        val isUber = lowerPkg.contains("uber")
+        val isOla = lowerPkg.contains("ola")
+        if (!(isRapido && p.getBoolean("app_rapido_enabled", true)) &&
+            !(isUber && p.getBoolean("app_uber_enabled", true)) &&
+            !(isOla && p.getBoolean("app_ola_enabled", true))) return
 
-        val packageName = event.packageName?.toString().orEmpty()
-
-        // Ignore this app's own screen.
-        if (packageName == this.packageName) return
-
-        // This version intentionally processes Rapido only.
-        if (!packageName.lowercase(Locale.ROOT).contains("rapido")) {
-            return
-        }
-
-        // Obtain the active window once and reuse it.
         val root = rootInActiveWindow ?: return
-
         try {
-            val textBuilder = StringBuilder()
+            val builder = StringBuilder()
+            event.text?.forEach { builder.append(it).append(' ') }
+            collectText(root, builder, 0)
+            val raw = builder.toString()
+            val normalized = raw.lowercase(Locale.ROOT)
+            if (normalized.isBlank()) return
 
-            // Collect text from the accessibility event.
-            event.text?.forEach { item ->
-                textBuilder.append(item).append(' ')
-            }
+            // Earnings/dashboard totals are never treated as ride offers.
+            if (earningsTerms.any { normalized.contains(it) }) return
 
-            // Collect all readable text from the active window.
-            collectText(root, textBuilder, 0)
+            val hasAccept = containsAccept(root, 0)
+            val hasRideContext = rideTerms.any { normalized.contains(it) }
+            if (!hasAccept && !hasRideContext) return
 
-            val screenText = textBuilder.toString()
-            val normalizedText = screenText.lowercase(Locale.ROOT)
-
-            if (normalizedText.isBlank()) return
-
-            /*
-             * IMPORTANT:
-             * Never process amounts from an earnings/dashboard screen.
-             *
-             * This check happens BEFORE extracting any fare.
-             */
-            if (isEarningsScreen(normalizedText)) {
-                return
-            }
-
-            // Only continue if the screen looks like a real ride offer.
-            val hasRideContext = rideKeywords.any {
-                normalizedText.contains(it)
-            }
-
-            // A visible, enabled Accept button is a stronger offer indicator.
-            val hasAcceptButton = containsAcceptButton(root, 0)
-
-            if (!hasRideContext && !hasAcceptButton) {
-                return
-            }
-
-            // Extract the fare only after rejecting earnings screens.
-            val fare = extractFare(screenText) ?: return
-
-            val prefs = getSharedPreferences(
-                "ride_filter",
-                MODE_PRIVATE
-            )
-
-            val minFare = prefs.getInt("minimum_fare", 200)
-
-            if (fare < minFare) return
-
-            val autoAcceptEnabled = prefs.getBoolean(
-                "auto_accept_enabled",
-                false
-            )
-
+            val fare = extractFare(raw) ?: return
+            val minimum = p.getInt("minimum_fare", 200)
+            if (fare < minimum) return
             val now = System.currentTimeMillis()
-            val alertKey = "$packageName:$fare:${normalizedText.hashCode()}"
+            val key = "$pkg:$fare:${normalized.hashCode()}"
+            if (key == lastAlertKey && now - lastAlertAt < 15_000L) return
+            if (now - lastAlertAt < 3_000L) return
 
-            // Prevent repeated processing of the same offer.
-            if (alertKey == lastAlertKey &&
-                now - lastAlertAt < 15_000L
-            ) {
+            val autoEnabled = isRapido && p.getBoolean("auto_accept_enabled", false)
+            if (autoEnabled && hasAccept && now - lastAutoAcceptAt >= 15_000L && clickAccept(root, 0)) {
+                lastAutoAcceptAt = now
+                lastAlertKey = key
+                lastAlertAt = now
+                FareNotifications.show(this, "Ride Fare Filter", "Accept tap attempted for ₹$fare. Check the driver app to confirm the ride was accepted.")
                 return
             }
-
-            if (now - lastAlertAt < 3_000L) {
-                return
-            }
-
-            /*
-             * Auto Accept is attempted only when enabled and a
-             * clearly labelled Accept button is present.
-             */
-            if (autoAcceptEnabled &&
-                hasAcceptButton &&
-                now - lastAutoAcceptAt >= 15_000L
-            ) {
-                val clicked = clickAcceptButton(root, 0)
-
-                if (clicked) {
-                    lastAutoAcceptAt = now
-                    lastAlertKey = alertKey
-                    lastAlertAt = now
-
-                    FareNotifications.show(
-                        this,
-                        "Rapido Auto Accept attempted",
-                        "Detected fare: ₹$fare. An Accept button was tapped. " +
-                            "Please verify in Rapido whether the ride was accepted."
-                    )
-
-                    return
-                }
-            }
-
-            // Notify about a qualifying ride offer.
-            lastAlertKey = alertKey
+            lastAlertKey = key
             lastAlertAt = now
-
-            val message = if (autoAcceptEnabled) {
-                "Detected ride fare: ₹$fare. " +
-                    "No successful Accept-button tap was confirmed. " +
-                    "Please check Rapido."
-            } else {
-                "Detected ride fare: ₹$fare " +
-                    "(minimum ₹$minFare). Auto Accept is off."
-            }
-
-            FareNotifications.show(
-                this,
-                "Rapido ride offer detected",
-                message
-            )
-
+            val appName = when { isRapido -> "Rapido"; isUber -> "Uber Driver"; else -> "Ola Driver" }
+            FareNotifications.show(this, "$appName ride offer", "Detected fare: ₹$fare (minimum ₹$minimum). ${if (autoEnabled) "No Accept tap was confirmed." else "Review the offer in the driver app."}")
         } finally {
             root.recycle()
         }
     }
 
-    /**
-     * Returns true for earnings/dashboard screens.
-     * Their displayed amounts must never be treated as ride fares.
-     */
-    private fun isEarningsScreen(text: String): Boolean {
-        return earningsKeywords.any { keyword ->
-            text.contains(keyword)
-        }
-    }
+    private fun label(node: AccessibilityNodeInfo) = buildString {
+        node.text?.toString()?.let { append(it).append(' ') }
+        node.contentDescription?.toString()?.let { append(it) }
+    }.trim().lowercase(Locale.ROOT)
 
-    /**
-     * Searches for a clearly labelled Accept button.
-     */
-    private fun containsAcceptButton(
-        node: AccessibilityNodeInfo,
-        depth: Int
-    ): Boolean {
+    private fun containsAccept(node: AccessibilityNodeInfo, depth: Int): Boolean {
         if (depth > 18) return false
-
-        val label = getNodeLabel(node)
-
-        if (label in acceptLabels &&
-            node.isEnabled &&
-            node.isClickable
-        ) {
-            return true
-        }
-
+        if (label(node) in acceptLabels && node.isEnabled && node.isClickable) return true
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-
-            val found = try {
-                containsAcceptButton(child, depth + 1)
-            } finally {
-                child.recycle()
-            }
-
+            val found = try { containsAccept(child, depth + 1) } finally { child.recycle() }
             if (found) return true
         }
-
         return false
     }
 
-    /**
-     * Attempts a click only on a clearly labelled Accept control.
-     */
-    private fun clickAcceptButton(
-        node: AccessibilityNodeInfo,
-        depth: Int
-    ): Boolean {
+    private fun clickAccept(node: AccessibilityNodeInfo, depth: Int): Boolean {
         if (depth > 18) return false
-
-        val label = getNodeLabel(node)
-
-        if (label in acceptLabels &&
-            node.isEnabled &&
-            node.isClickable
-        ) {
-            if (node.performAction(
-                    AccessibilityNodeInfo.ACTION_CLICK
-                )
-            ) {
-                return true
-            }
-        }
-
+        if (label(node) in acceptLabels && node.isEnabled && node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-
-            val clicked = try {
-                clickAcceptButton(child, depth + 1)
-            } finally {
-                child.recycle()
-            }
-
+            val clicked = try { clickAccept(child, depth + 1) } finally { child.recycle() }
             if (clicked) return true
         }
-
         return false
     }
 
-    /**
-     * Combines visible text and accessibility descriptions.
-     */
-    private fun getNodeLabel(
-        node: AccessibilityNodeInfo
-    ): String {
-        return buildString {
-            node.text?.toString()?.let {
-                append(it).append(' ')
-            }
-
-            node.contentDescription?.toString()?.let {
-                append(it)
-            }
-        }.trim().lowercase(Locale.ROOT)
-    }
-
-    /**
-     * Collects readable text from the accessibility tree.
-     */
-    private fun collectText(
-        node: AccessibilityNodeInfo,
-        output: StringBuilder,
-        depth: Int
-    ) {
+    private fun collectText(node: AccessibilityNodeInfo, out: StringBuilder, depth: Int) {
         if (depth > 18) return
-
-        node.text?.toString()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { output.append(it).append(' ') }
-
-        node.contentDescription?.toString()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { output.append(it).append(' ') }
-
+        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append(' ') }
+        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append(' ') }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-
-            try {
-                collectText(child, output, depth + 1)
-            } finally {
-                child.recycle()
-            }
+            try { collectText(child, out, depth + 1) } finally { child.recycle() }
         }
     }
 
-    /**
-     * Extracts an amount near ₹, INR, or Rs.
-     */
     private fun extractFare(raw: String): Int? {
         val text = raw.replace(",", "")
-
         val patterns = listOf(
-            Pattern.compile(
-                "(?:₹|\\bINR\\b|\\bRs\\.?\\s*)\\s*(\\d{2,5})(?:\\.\\d{1,2})?",
-                Pattern.CASE_INSENSITIVE
-            ),
-            Pattern.compile(
-                "(\\d{2,5})(?:\\.\\d{1,2})?\\s*(?:₹|\\bINR\\b|\\bRs\\.?\\b)",
-                Pattern.CASE_INSENSITIVE
-            )
+            Pattern.compile("(?:₹|\\bINR\\b|\\bRs\\.?\\s*)\\s*(\\d{2,5})(?:\\.\\d{1,2})?", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(\\d{2,5})(?:\\.\\d{1,2})?\\s*(?:₹|\\bINR\\b|\\bRs\\.?\\b)", Pattern.CASE_INSENSITIVE)
         )
-
         for (pattern in patterns) {
-            val matcher = pattern.matcher(text)
-
-            while (matcher.find()) {
-                val amount = matcher.group(1)
-                    ?.toIntOrNull()
-                    ?: continue
-
-                if (amount in 1..100000) {
-                    return amount
-                }
+            val m = pattern.matcher(text)
+            while (m.find()) {
+                val amount = m.group(1)?.toIntOrNull() ?: continue
+                if (amount in 1..100000) return amount
             }
         }
-
         return null
     }
-
-    override fun onInterrupt() {
-        // No action required.
-    }
+    override fun onInterrupt() = Unit
 }
