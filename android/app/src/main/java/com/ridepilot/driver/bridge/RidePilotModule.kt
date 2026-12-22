@@ -68,7 +68,9 @@ class RidePilotModule(private val rc: ReactApplicationContext) : ReactContextBas
         Platform.values().forEach { p ->
             var installedPkg: String? = null
             var version: String? = null
-            for (pkg in p.packages) {
+            // Any installed app that belongs to this platform's driver family, not only the known ids.
+            val family = runCatching { pm.getInstalledApplications(0).map { it.packageName }.filter { Platform.fromPackage(it) == p } }.getOrDefault(emptyList())
+            for (pkg in (p.packages + family)) {
                 try {
                     @Suppress("DEPRECATION")
                     val info = pm.getPackageInfo(pkg, 0)

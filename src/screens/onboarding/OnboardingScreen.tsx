@@ -47,7 +47,7 @@ export function OnboardingScreen() {
     case 1:
       body = (
         <View style={{ gap: 16 }}>
-          {[['01', 'It reads each offer', 'From the driver apps\' notifications (and the offer screen, if you allow it).'], ['02', 'It scores it for you', 'Fare, ₹/km, ₹/hour, pickup distance and net profit against rules you set.'], ['03', 'You stay in control', 'Get Go / Review / Skip with reasons. Optionally let RidePilot tap Accept for offers that pass every rule. Off by default.']].map(([n, t, d]) => (
+          {[['01', 'It reads each offer', 'From the driver apps\' notifications (and the offer screen, if you allow it).'], ['02', 'It scores it for you', 'Fare, ₹/km, ₹/hour, pickup distance and net profit against rules you set.'], ['03', 'You stay in control', 'Get Go / Review / Skip with reasons. Optionally let RidePilot tap the Accept button for you when the fare is at least your minimum. Off by default.']].map(([n, t, d]) => (
             <View key={n} style={{ flexDirection: 'row', gap: 16 }}>
               <T v="label" color="accent">{n}</T>
               <View style={{ flex: 1 }}><T v="h3">{t}</T><T v="small" color="muted">{d}</T></View>
@@ -148,7 +148,7 @@ export function OnboardingScreen() {
       body = (
         <View style={{ gap: 12 }}>
           <T v="body" color="muted">You are set. Here is what RidePilot will do:</T>
-          {[`Watch ${PLATFORM_IDS.filter(id => s.platforms[id].enabled).map(id => PLATFORMS[id].name).join(', ')}`, `Judge offers by your rules${s.filters.global.minFare ? ` (fare ≥ ₹${s.filters.global.minFare})` : ''}`, `Track progress to ₹${s.driver.dailyTarget}/day`, 'Never accept a ride unless you switch on auto-accept for that platform'].map(t => <View key={t} style={{ flexDirection: 'row', gap: 8 }}><T v="body" color="accent">•</T><View style={{ flex: 1 }}><T v="body">{t}</T></View></View>)}
+          {[`Watch ${PLATFORM_IDS.filter(id => s.platforms[id].enabled).map(id => PLATFORMS[id].name).join(', ')}`, `Judge offers by your rules${s.filters.global.minFare ? ` (fare ≥ ₹${s.filters.global.minFare})` : ''}`, `Track progress to ₹${s.driver.dailyTarget}/day`, 'Tap Accept for you on a platform only if you switch on auto-accept there'].map(t => <View key={t} style={{ flexDirection: 'row', gap: 8 }}><T v="body" color="accent">•</T><View style={{ flex: 1 }}><T v="body">{t}</T></View></View>)}
         </View>
       );
   }

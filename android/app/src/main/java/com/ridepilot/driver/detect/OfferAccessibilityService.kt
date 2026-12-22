@@ -45,7 +45,7 @@ class OfferAccessibilityService : AccessibilityService() {
             val roots = ArrayList<AccessibilityNodeInfo>()
             runCatching { windows }.getOrNull()?.forEach { w ->
                 val r = w.root
-                if (r != null && r.packageName?.toString() == p.packages.firstOrNull()) roots.add(r)
+                if (r != null && Platform.fromPackage(r.packageName?.toString()) == p) roots.add(r)
             }
             if (roots.isEmpty()) continue
             val min = ConfigStore.load(this).autoAccept[p] ?: continue
@@ -82,14 +82,34 @@ class OfferAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
+        if (pkg == packageName) return
+        val cfg = ConfigStore.load(this)
+        if (!cfg.screenReading) return
+        // The pop-up over the home screen can report events under another app's package: with auto-accept on,
+        // look for driver-app windows on every (throttled) event.
+        if (cfg.autoAccept.isNotEmpty()) sweepWindows(cfg.autoAccept.keys)
         val platform = Platform.fromPackage(pkg) ?: return
-        if (!ConfigStore.load(this).screenReading) return
         if (AutoAcceptGate.pendingId(platform, System.currentTimeMillis()) != null) kick()
         // Coalesce bursts of content-change events into one scan ~250 ms after the last one.
         pending.remove(pkg)?.let { handler.removeCallbacks(it) }
         val task = Runnable { pending.remove(pkg); scan(platform, pkg) }
         pending[pkg] = task
         handler.postDelayed(task, DEBOUNCE_MS)
+    }
+
+    private var lastSweep = 0L
+
+    private fun sweepWindows(platforms: Set<Platform>) {
+        val now = System.currentTimeMillis()
+        if (now - lastSweep < SWEEP_MS) return
+        lastSweep = now
+        val found = HashMap<String, Platform>()
+        runCatching { windows }.getOrNull()?.forEach { w ->
+            val name = w.root?.packageName?.toString() ?: return@forEach
+            val p = Platform.fromPackage(name) ?: return@forEach
+            if (p in platforms) found[name] = p
+        }
+        found.forEach { (name, p) -> scan(p, name) }
     }
 
     private fun scan(platform: Platform, pkg: String) {
@@ -141,6 +161,7 @@ class OfferAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var instance: OfferAccessibilityService? = null
         private const val RETRY_MS = 250L
+        private const val SWEEP_MS = 350L
 
         /** Called when a notification asked for an Accept tap: act at once, don't wait for a screen event. */
         fun wake() { instance?.let { s -> s.handler.post { s.kick() } } }

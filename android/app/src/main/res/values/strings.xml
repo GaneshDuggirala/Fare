@@ -2,5 +2,5 @@
     <string name="app_name">RidePilot</string>
     <string name="listener_label">RidePilot offer reader</string>
     <string name="a11y_label">RidePilot screen reader (read-only)</string>
-    <string name="a11y_description">Optional. Reads the visible text of the Rapido, Uber and Ola driver apps only, to find ride offers and show your fare analysis. It never taps, swipes, types or accepts rides, and it ignores every other app.</string>
+    <string name="a11y_description">Needed for auto-accept. Reads ride offers in the Rapido, Uber and Ola driver apps (including their floating pop-up) and, when you switch auto-accept on, taps the Accept button for offers at or above your minimum fare. Events from every other app are ignored without being read.</string>
 </resources>

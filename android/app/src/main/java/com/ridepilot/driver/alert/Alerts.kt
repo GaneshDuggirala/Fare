@@ -15,6 +15,7 @@ import com.ridepilot.driver.MainActivity
 import com.ridepilot.driver.R
 import com.ridepilot.driver.engine.Evaluation
 import com.ridepilot.driver.engine.Offer
+import com.ridepilot.driver.engine.Platform
 import com.ridepilot.driver.engine.Verdict
 import com.ridepilot.driver.store.Config
 
@@ -98,7 +99,7 @@ object Alerts {
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
             .setContentIntent(open(ctx, link, notificationId(offer.id)))
-        val launch = offer.platform.packages.firstNotNullOfOrNull { ctx.packageManager.getLaunchIntentForPackage(it) }
+        val launch = (offer.platform.packages + installedFamily(ctx, offer.platform)).firstNotNullOfOrNull { ctx.packageManager.getLaunchIntentForPackage(it) }
         if (launch != null) {
             val pi = PendingIntent.getActivity(ctx, notificationId(offer.id) + 1, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             b.addAction(0, "Open ${offer.platform.displayName}", pi)
@@ -106,6 +107,9 @@ object Alerts {
         b.addAction(0, "Details", open(ctx, link, notificationId(offer.id) + 2))
         runCatching { NotificationManagerCompat.from(ctx).notify(notificationId(offer.id), b.build()) }
     }
+
+    private fun installedFamily(ctx: Context, p: Platform): List<String> =
+        runCatching { ctx.packageManager.getInstalledApplications(0).map { it.packageName }.filter { Platform.fromPackage(it) == p } }.getOrDefault(emptyList())
 
     fun cancelOffer(ctx: Context, offerId: String) {
         runCatching { NotificationManagerCompat.from(ctx).cancel(notificationId(offerId)) }

@@ -10,7 +10,22 @@ enum class Platform(val id: String, val displayName: String, val packages: Set<S
     OLA("ola", "Ola", setOf("com.olacabs.oladriver"));
 
     companion object {
-        fun fromPackage(pkg: String?): Platform? = values().firstOrNull { pkg != null && pkg in it.packages }
+        /**
+         * Known package names first, then the same family of names (the driver apps ship under slightly
+         * different ids across versions and regions). The riders' apps are never matched.
+         */
+        fun fromPackage(pkg: String?): Platform? {
+            if (pkg == null) return null
+            values().firstOrNull { pkg in it.packages }?.let { return it }
+            val p = pkg.lowercase()
+            if (listOf("passenger", "customer", "consumer", "rider.user", "ridecustomer").any { p.contains(it) }) return null
+            return when {
+                p.contains("rapido") -> RAPIDO
+                p.contains("ubercab") && p.contains("driver") -> UBER
+                p.contains("olacabs") && p.contains("driver") -> OLA
+                else -> null
+            }
+        }
         fun fromId(id: String?): Platform? = values().firstOrNull { it.id == id }
         val allPackages: Set<String> = values().flatMap { it.packages }.toSet()
     }

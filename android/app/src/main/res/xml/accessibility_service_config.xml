@@ -11,7 +11,6 @@
     android:notificationTimeout="250"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
-    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
-    android:packageNames="com.rapido.rider,com.ubercab.driver,com.olacabs.oladriver"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:isAccessibilityTool="false"
     android:description="@string/a11y_description" />

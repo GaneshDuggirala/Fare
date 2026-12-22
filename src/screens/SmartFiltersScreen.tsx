@@ -98,7 +98,7 @@ export function SmartFiltersScreen() {
 
       <TestSheet visible={test} onClose={() => setTest(false)} scope={scope} />
       <View style={{ height: 8 }} />
-      <Banner kind="info" title="Rules never accept for you by themselves" body="They only score offers. Auto-accept is a separate switch on each platform and only acts when an offer passes everything here." />
+      <Banner kind="info" title="Rules vs auto-accept" body="They score offers. Auto-accept is a separate switch on each platform: it taps Accept using only your minimum fare and ignores these rules." />
     </Screen>
   );
 }

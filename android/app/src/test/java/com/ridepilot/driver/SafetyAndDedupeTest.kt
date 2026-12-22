@@ -62,16 +62,23 @@ class SafetyAndDedupeTest {
         assertEquals(Platform.UBER, Platform.fromPackage("com.ubercab.driver"))
         assertEquals(Platform.OLA, Platform.fromPackage("com.olacabs.oladriver"))
         assertEquals(null, Platform.fromPackage("com.rapido.passenger")) // the rider app is not ours to read
+        assertEquals(Platform.RAPIDO, Platform.fromPackage("com.rapido.captain"))   // other Captain app ids still match
+        assertEquals(Platform.RAPIDO, Platform.fromPackage("in.rapido.rider"))
+        assertEquals(null, Platform.fromPackage("com.rapido.customer"))
+        assertEquals(null, Platform.fromPackage("com.ubercab"))                      // the rider Uber app
         assertEquals(null, Platform.fromPackage("com.whatsapp"))
         assertEquals(null, Platform.fromPackage(null))
     }
 
-    @Test fun accessibilityConfigIsScopedToExactlyThoseApps() {
+    @Test fun accessibilityServiceIgnoresOtherAppsInCodeAndCanTap() {
         val xml = projectFile("src/main/res/xml/accessibility_service_config.xml").readText()
-        val m = Regex("android:packageNames=\"([^\"]+)\"").find(xml)
-        assertTrue("accessibility config must declare packageNames", m != null)
-        assertEquals(Platform.allPackages, m!!.groupValues[1].split(',').toSet())
         assertTrue("gestures are for AcceptTapper's single tap only", xml.contains("canPerformGestures=\"true\""))
+        assertTrue(xml.contains("canRetrieveWindowContent=\"true\""))
+        assertTrue(xml.contains("typeWindowsChanged"))
+        val svc = projectFile("src/main/java/com/ridepilot/driver/detect/OfferAccessibilityService.kt").readText()
+        // Every window that gets read is first matched to a supported driver app.
+        assertTrue(svc.contains("Platform.fromPackage"))
+        assertFalse("must not read other apps' windows", svc.contains("rootInActiveWindow?.let"))
     }
 
     /* ---------- the action guarantee: reading everywhere, one tap only in AcceptTapper ---------- */

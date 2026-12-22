@@ -7,6 +7,7 @@ import { PLATFORMS } from '../domain/defaults';
 import { PLATFORM_IDS } from '../domain/types';
 import { targetProgress } from '../domain/analytics';
 import { formatPerHour, formatPerKm, formatRupees } from '../domain/format';
+import { AutoAcceptControl } from './AutoAccept';
 import { useEarnings } from '../hooks/earnings';
 import { useEvaluation } from '../hooks/engine';
 import { useIntegration } from '../hooks/integration';
@@ -71,14 +72,18 @@ export function HomeScreen() {
         </Stagger>
       </Section>
 
+      <Section title="Auto-accept">
+        <AutoAcceptControl id="rapido" testID="home-auto-rapido" />
+      </Section>
+
       <Section index="02" title="Latest offer" action={<PressableScale testID="home-all-offers" onPress={() => nav.navigate('Main', { screen: 'Offers' })}><T v="label" color="accent">All offers</T></PressableScale>}>
         {latest && ev ? (
           <View style={{ gap: 12 }}>
             <OfferCard testID="home-latest-offer" offer={latest} evaluation={ev} onPress={() => nav.navigate('OfferDetail', { id: latest.id })} />
             <Card>
               <T v="label" color="muted">Recommendation</T>
-              <T v="bodyStrong" style={{ marginTop: 6 }}>{ev.verdict === 'ACCEPTABLE' ? 'Meets your rules. Review it in the driver app and decide.' : ev.verdict === 'REVIEW' ? 'Worth a look: something could not be checked or a preference was missed.' : 'Fails a required rule. Skipping is the safer call.'}</T>
-              <T v="small" color="muted" style={{ marginTop: 4 }}>RidePilot never accepts or rejects for you.</T>
+              <T v="bodyStrong" style={{ marginTop: 6 }}>{ev.verdict === 'ACCEPTABLE' ? 'Meets your rules.' : ev.verdict === 'REVIEW' ? 'Worth a look: something could not be checked or a preference was missed.' : 'Fails a required rule. Skipping is the safer call.'}</T>
+              <T v="small" color="muted" style={{ marginTop: 4 }}>With auto-accept on, RidePilot taps Accept for fares at or above your minimum.</T>
             </Card>
           </View>
         ) : (
