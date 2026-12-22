@@ -9,6 +9,7 @@ import com.ridepilot.driver.engine.Platform
 import com.ridepilot.driver.engine.Source
 import com.ridepilot.driver.store.ConfigStore
 import com.ridepilot.driver.store.Health
+import com.ridepilot.driver.store.OfferInbox
 
 /**
  * Optional, opt-in screen reader for the three driver apps.
@@ -26,13 +27,51 @@ class OfferAccessibilityService : AccessibilityService() {
     private val lastHash = HashMap<String, Int>()
     private val lastAt = HashMap<String, Long>()
 
+    private val retry = object : Runnable {
+        override fun run() {
+            if (!tryPendingTaps()) return
+            handler.postDelayed(this, RETRY_MS)
+        }
+    }
+
+    /** Taps Accept for any platform a notification asked for. Returns true while a request is still waiting. */
+    private fun tryPendingTaps(): Boolean {
+        val now = System.currentTimeMillis()
+        var waiting = false
+        for (p in Platform.values()) {
+            val id = AutoAcceptGate.pendingId(p, now) ?: continue
+            if (!ConfigStore.load(this).screenReading) continue
+            waiting = true
+            val roots = ArrayList<AccessibilityNodeInfo>()
+            runCatching { windows }.getOrNull()?.forEach { w ->
+                val r = w.root
+                if (r != null && r.packageName?.toString() == p.packages.firstOrNull()) roots.add(r)
+            }
+            if (roots.isEmpty()) continue
+            if (runCatching { AcceptTapper.tap(this, roots) }.getOrDefault(false)) {
+                AutoAcceptGate.complete(p, id, now)
+                OfferInbox.appendAutoAccept(this, id, true, now)
+                RidePilotEvents.emit("ridepilot:inbox")
+                waiting = false
+            }
+        }
+        return waiting
+    }
+
+    private fun kick() {
+        handler.removeCallbacks(retry)
+        handler.post(retry)
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         Health.setAccessibilityConnected(this, true)
         RidePilotEvents.emit("ridepilot:health")
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        if (instance === this) instance = null
         Health.setAccessibilityConnected(this, false)
         RidePilotEvents.emit("ridepilot:health")
         return super.onUnbind(intent)
@@ -44,6 +83,7 @@ class OfferAccessibilityService : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         val platform = Platform.fromPackage(pkg) ?: return
         if (!ConfigStore.load(this).screenReading) return
+        if (AutoAcceptGate.pendingId(platform, System.currentTimeMillis()) != null) kick()
         // Coalesce bursts of content-change events into one scan ~250 ms after the last one.
         pending.remove(pkg)?.let { handler.removeCallbacks(it) }
         val task = Runnable { pending.remove(pkg); scan(platform, pkg) }
@@ -89,6 +129,12 @@ class OfferAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        @Volatile private var instance: OfferAccessibilityService? = null
+        private const val RETRY_MS = 250L
+
+        /** Called when a notification asked for an Accept tap: act at once, don't wait for a screen event. */
+        fun wake() { instance?.let { s -> s.handler.post { s.kick() } } }
+
         private const val DEBOUNCE_MS = 250L
         private const val SAME_SCREEN_MS = 1500L
         private const val MAX_DEPTH = 24

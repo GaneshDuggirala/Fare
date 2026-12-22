@@ -52,7 +52,7 @@ export function AutoAcceptControl({ id, testID }: { id: PlatformId; testID?: str
             ? ask(
                 {
                   title: `Auto-accept ${name} offers?`,
-                  body: `RidePilot will tap Accept inside the ${PLATFORMS[id].appName} app, on the offer card or the floating pop-up, whenever the fare is ₹${minFare} or more. Only the price is checked. It taps once per ride and notifies you each time.\n\nThis needs the Accessibility permission. ${name}'s terms may not allow automation and your account could be restricted. This is your decision and your risk. Switch it off any time.`,
+                  body: `RidePilot will tap Accept inside the ${PLATFORMS[id].appName} app, on the offer card or the floating pop-up, whenever the fare is ₹${minFare} or more. Only the price is checked. It taps once per ride, straight away, without opening RidePilot or any review screen. Accepted rides appear in History.\n\nThis needs the Accessibility permission. ${name}'s terms may not allow automation and your account could be restricted. This is your decision and your risk. Switch it off any time.`,
                   confirmLabel: 'I understand, turn on',
                 },
                 () => apply(true),

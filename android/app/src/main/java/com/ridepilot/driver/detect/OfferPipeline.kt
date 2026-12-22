@@ -45,7 +45,7 @@ object AutoAcceptGate {
             s.attempts++; s.lastAttemptAt = now
             return true
         }
-        if (now - (lastSuccessAt[platform] ?: 0L) < COOLDOWN_MS) return false
+        if (coolingDown(platform, now)) return false
         state[platform] = S(offerId, 1, now, false)
         return true
     }
@@ -56,7 +56,29 @@ object AutoAcceptGate {
         lastSuccessAt[platform] = now
     }
 
-    @Synchronized fun reset() { state.clear(); lastSuccessAt.clear() }
+    private fun coolingDown(platform: Platform, now: Long) = lastSuccessAt[platform]?.let { now - it < COOLDOWN_MS } ?: false
+
+    private class Pending(val offerId: String, val until: Long)
+    private val pending = HashMap<Platform, Pending>()
+    private const val PENDING_MS = 20_000L
+
+    /** A notification showed a qualifying offer: the accessibility service should tap Accept on the pop-up now. */
+    @Synchronized fun request(platform: Platform, offerId: String, now: Long) {
+        if (coolingDown(platform, now)) return
+        if (pending[platform]?.offerId == offerId) return
+        pending[platform] = Pending(offerId, now + PENDING_MS)
+    }
+
+    @Synchronized fun pendingId(platform: Platform, now: Long): String? =
+        pending[platform]?.takeIf { it.until > now && !coolingDown(platform, now) }?.offerId
+
+    @Synchronized fun complete(platform: Platform, offerId: String, now: Long) {
+        pending.remove(platform)
+        lastSuccessAt[platform] = now
+        state[platform] = S(offerId, 1, now, true)
+    }
+
+    @Synchronized fun reset() { state.clear(); lastSuccessAt.clear(); pending.clear() }
 }
 
 enum class Outcome { DISABLED, NOT_OFFER, WITHDRAWN, NEW_OFFER, UPDATED_OFFER, DUPLICATE }
@@ -123,7 +145,11 @@ object OfferPipeline {
                     val ok = runCatching { tapAccept() }.getOrDefault(false)
                     AutoAcceptGate.result(platform, offer.id, ok, now)
                     tapped = ok
-                    if (ok) Alerts.notifyAutoAccepted(ctx, offer)
+                }
+                val qualifies = minFare != null && offer.fare != null && offer.fare >= minFare
+                if (qualifies && source == Source.NOTIFICATION) {
+                    AutoAcceptGate.request(platform, offer.id, now)
+                    OfferAccessibilityService.wake()
                 }
                 if (outcome == Outcome.DUPLICATE) {
                     if (tapped == true) { OfferInbox.appendAutoAccept(ctx, offer.id, true, now); RidePilotEvents.emit("ridepilot:inbox") }
@@ -138,7 +164,8 @@ object OfferPipeline {
                 Health.clearWithdrawn(ctx, platform)
                 Health.noteOffer(ctx, offer, eval.verdict.name, now, notificationKey)
                 OfferInbox.appendOffer(ctx, offer, eval.verdict.name, eval.headline)
-                if (Alerts.shouldAlert(cfg, eval.verdict, now)) {
+                // A ride RidePilot is accepting for you needs no alert and must not pull you into an app.
+                if (!(qualifies && source != Source.SIMULATION) && Alerts.shouldAlert(cfg, eval.verdict, now)) {
                     Alerts.postOffer(ctx, offer, eval, cfg.configured, silentUpdate = outcome == Outcome.UPDATED_OFFER)
                 }
                 if (tapped == true) OfferInbox.appendAutoAccept(ctx, offer.id, true, now)

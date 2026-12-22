@@ -122,6 +122,20 @@ class SafetyAndDedupeTest {
         assertEquals(mapOf(Platform.RAPIDO to 30.0), on)
     }
 
+    @Test fun notificationRequestsATapAndItCompletesOnce() {
+        val g = com.ridepilot.driver.detect.AutoAcceptGate
+        g.reset()
+        assertEquals(null, g.pendingId(Platform.RAPIDO, 1_000))
+        g.request(Platform.RAPIDO, "n1", 1_000)
+        assertEquals("n1", g.pendingId(Platform.RAPIDO, 5_000))
+        assertEquals(null, g.pendingId(Platform.RAPIDO, 30_000))      // expires, never taps a stale card
+        g.request(Platform.RAPIDO, "n2", 40_000)
+        g.complete(Platform.RAPIDO, "n2", 40_500)
+        assertEquals(null, g.pendingId(Platform.RAPIDO, 41_000))      // done
+        g.request(Platform.RAPIDO, "n3", 45_000)
+        assertEquals(null, g.pendingId(Platform.RAPIDO, 45_100))      // cooldown after a tap
+    }
+
     @Test fun autoAcceptGateAllowsOneAttemptPerOfferAndCoolsDown() {
         val g = com.ridepilot.driver.detect.AutoAcceptGate
         g.reset()
