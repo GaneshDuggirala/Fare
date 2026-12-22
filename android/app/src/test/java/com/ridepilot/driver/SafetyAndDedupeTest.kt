@@ -136,6 +136,13 @@ class SafetyAndDedupeTest {
         assertEquals(null, g.pendingId(Platform.RAPIDO, 45_100))      // cooldown after a tap
     }
 
+    @Test fun cardFareReadsTheFareOnTheCardOnly() {
+        val t = com.ridepilot.driver.detect.AcceptTapper
+        assertEquals(36.0, t.cardFare(listOf("Bike Boost", "₹36", "0.5 km", "3.1 km")))
+        assertEquals(36.0, t.cardFare(listOf("Today's earnings ₹1,240", "Bike Boost", "₹36")))
+        assertEquals(null, t.cardFare(listOf("Bike Boost", "0.5 km", "Suraram")))
+    }
+
     @Test fun autoAcceptGateAllowsOneAttemptPerOfferAndCoolsDown() {
         val g = com.ridepilot.driver.detect.AutoAcceptGate
         g.reset()
@@ -144,7 +151,7 @@ class SafetyAndDedupeTest {
         assertTrue(g.allow(Platform.RAPIDO, "a", 100_600))       // first tap failed: retry
         g.result(Platform.RAPIDO, "a", true, 100_700)
         assertFalse(g.allow(Platform.RAPIDO, "a", 105_000))      // already tapped this ride
-        assertFalse(g.allow(Platform.RAPIDO, "b", 110_000))      // cooldown after a success
+        assertFalse(g.allow(Platform.RAPIDO, "b", 104_000))      // cooldown after a success
         assertTrue(g.allow(Platform.RAPIDO, "b", 125_000))
         assertTrue(g.allow(Platform.UBER, "c", 110_000))         // per platform
     }

@@ -31,7 +31,7 @@ object RidePilotEvents {
  * tapped again.
  */
 object AutoAcceptGate {
-    private const val COOLDOWN_MS = 20_000L
+    private const val COOLDOWN_MS = 8_000L
     private const val RETRY_GAP_MS = 400L
     private const val MAX_ATTEMPTS = 6
     private class S(var id: String, var attempts: Int, var lastAttemptAt: Long, var done: Boolean)
@@ -78,7 +78,17 @@ object AutoAcceptGate {
         state[platform] = S(offerId, 1, now, true)
     }
 
-    @Synchronized fun reset() { state.clear(); lastSuccessAt.clear(); pending.clear() }
+    private val lastScreenTry = HashMap<Platform, Long>()
+
+    /** Throttle for screen-driven taps: not while cooling down after a tap, and at most one try per 300 ms. */
+    @Synchronized fun canTapScreen(platform: Platform, now: Long): Boolean {
+        if (coolingDown(platform, now)) return false
+        if (now - (lastScreenTry[platform] ?: 0L) < 300L) return false
+        lastScreenTry[platform] = now
+        return true
+    }
+
+    @Synchronized fun reset() { state.clear(); lastSuccessAt.clear(); pending.clear(); lastScreenTry.clear() }
 }
 
 enum class Outcome { DISABLED, NOT_OFFER, WITHDRAWN, NEW_OFFER, UPDATED_OFFER, DUPLICATE }
@@ -97,8 +107,8 @@ object OfferPipeline {
         fragments: List<String>,
         now: Long = System.currentTimeMillis(),
         notificationKey: String? = null,
-        /** Supplied only by the accessibility service: taps the platform's own Accept button. */
-        tapAccept: (() -> Boolean)? = null,
+        /** True when the accessibility service has just tapped Accept on this screen (see AcceptTapper). */
+        autoTapped: Boolean = false,
     ): Outcome = synchronized(lock) {
         val cfg = ConfigStore.load(ctx)
         val pcfg = cfg.platforms.getValue(platform)
@@ -136,18 +146,10 @@ object OfferPipeline {
                     is Dedupe.Result.Same -> { offer = reconcile.merged; outcome = Outcome.UPDATED_OFFER }
                     is Dedupe.Result.New -> { offer = c.offer; outcome = Outcome.NEW_OFFER }
                 }
-                // Auto-accept first, before anything slow: offers expire in seconds. Price only.
-                var tapped: Boolean? = null
                 val minFare = cfg.autoAccept[platform]
-                if (tapAccept != null && source == Source.ACCESSIBILITY && minFare != null && offer.fare != null && offer.fare >= minFare &&
-                    AutoAcceptGate.allow(platform, offer.id, now)
-                ) {
-                    val ok = runCatching { tapAccept() }.getOrDefault(false)
-                    AutoAcceptGate.result(platform, offer.id, ok, now)
-                    tapped = ok
-                }
-                val qualifies = minFare != null && offer.fare != null && offer.fare >= minFare
-                if (qualifies && source == Source.NOTIFICATION) {
+                val tapped: Boolean? = if (autoTapped && source == Source.ACCESSIBILITY) true else null
+                val qualifies = minFare != null // auto-accept is on for this platform: no alerts, no review
+                if (minFare != null && offer.fare != null && offer.fare >= minFare && source == Source.NOTIFICATION) {
                     AutoAcceptGate.request(platform, offer.id, now)
                     OfferAccessibilityService.wake()
                 }

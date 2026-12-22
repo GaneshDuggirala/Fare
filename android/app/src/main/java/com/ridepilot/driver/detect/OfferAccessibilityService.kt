@@ -48,7 +48,8 @@ class OfferAccessibilityService : AccessibilityService() {
                 if (r != null && r.packageName?.toString() == p.packages.firstOrNull()) roots.add(r)
             }
             if (roots.isEmpty()) continue
-            if (runCatching { AcceptTapper.tap(this, roots) }.getOrDefault(false)) {
+            val min = ConfigStore.load(this).autoAccept[p] ?: continue
+            if (runCatching { AcceptTapper.tapQualifying(this, roots, min, true) }.getOrDefault(false)) {
                 AutoAcceptGate.complete(p, id, now)
                 OfferInbox.appendAutoAccept(this, id, true, now)
                 RidePilotEvents.emit("ridepilot:inbox")
@@ -105,12 +106,21 @@ class OfferAccessibilityService : AccessibilityService() {
             roots.forEach { collect(it, fragments, 0, budget) }
             if (fragments.isEmpty()) return
 
-            val hash = fragments.hashCode()
             val now = System.currentTimeMillis()
-            if (lastHash[pkg] == hash && now - (lastAt[pkg] ?: 0) < SAME_SCREEN_MS) return
+            // Auto-accept: tap this screen's Accept button(s) whose own fare meets the minimum. Done before the
+            // "same screen" check so a card that did not change is still tapped on the next attempt.
+            var tapped = false
+            val min = ConfigStore.load(this).autoAccept[platform]
+            if (min != null && AutoAcceptGate.canTapScreen(platform, now)) {
+                tapped = runCatching { AcceptTapper.tapQualifying(this, roots, min, false) }.getOrDefault(false)
+                if (tapped) AutoAcceptGate.complete(platform, "screen-$now", now)
+            }
+
+            val hash = fragments.hashCode()
+            if (!tapped && lastHash[pkg] == hash && now - (lastAt[pkg] ?: 0) < SAME_SCREEN_MS) return
             lastHash[pkg] = hash
             lastAt[pkg] = now
-            OfferPipeline.handle(this, platform, Source.ACCESSIBILITY, fragments, now, tapAccept = { AcceptTapper.tap(this, roots) })
+            OfferPipeline.handle(this, platform, Source.ACCESSIBILITY, fragments, now, autoTapped = tapped)
         } catch (t: Throwable) {
             Health.noteError(this, "screen: ${t.javaClass.simpleName} ${t.message}")
         }
