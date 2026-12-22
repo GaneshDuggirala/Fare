@@ -50,6 +50,7 @@ jobs:
           "$SDKM" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - run: npm ci
       - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x android/gradlew
       - name: Kotlin unit tests
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --console=plain
