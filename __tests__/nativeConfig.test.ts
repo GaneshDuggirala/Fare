@@ -4,6 +4,16 @@ import { DEFAULT_FILTERS, DEFAULT_NOTIFICATIONS, DEFAULT_PLATFORMS, DEFAULT_PREF
 const base = { vehicle: DEFAULT_VEHICLE, filters: DEFAULT_FILTERS, platforms: DEFAULT_PLATFORMS, notifications: DEFAULT_NOTIFICATIONS, prefs: DEFAULT_PREFS };
 
 describe('native config: auto-accept', () => {
+  it('sends the price-only minimum fare per platform', () => {
+    const prefs = { ...DEFAULT_PREFS, autoAccept: { rapido: true, uber: false, ola: false }, autoAcceptMinFare: { rapido: 45, uber: 100, ola: 100 }, screenReading: true };
+    expect(compileNativeConfig({ ...base, prefs }).prefs.autoAcceptMinFare.rapido).toBe(45);
+  });
+
+  it('sends the price-only minimum fare per platform', () => {
+    const prefs = { ...DEFAULT_PREFS, autoAccept: { rapido: true, uber: false, ola: false }, autoAcceptMinFare: { rapido: 45, uber: 100, ola: 100 }, screenReading: true };
+    expect(compileNativeConfig({ ...base, prefs }).prefs.autoAcceptMinFare.rapido).toBe(45);
+  });
+
   it('is off for every platform by default', () => {
     expect(compileNativeConfig(base).prefs.autoAccept).toEqual({ rapido: false, uber: false, ola: false });
   });

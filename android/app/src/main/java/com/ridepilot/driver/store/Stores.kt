@@ -25,8 +25,8 @@ data class Config(
     val screenReading: Boolean,
     val detectionLab: Boolean,
     val haptics: Boolean,
-    /** Platforms where the driver explicitly allowed RidePilot to tap Accept on offers that pass every rule. */
-    val autoAccept: Set<Platform> = emptySet(),
+    /** Platforms where the driver explicitly turned on auto-accept, with the minimum fare (price only). */
+    val autoAccept: Map<Platform, Double> = emptyMap(),
 ) {
     fun isMuted(now: Long) = mutedUntil > now
 }
@@ -92,7 +92,9 @@ object ConfigStore {
             screenReading = pr.optBoolean("screenReading", false),
             detectionLab = pr.optBoolean("detectionLab", false),
             haptics = pr.optBoolean("haptics", true),
-            autoAccept = Platform.values().filter { pr.optJSONObject("autoAccept")?.optBoolean(it.id, false) == true }.toSet(),
+            autoAccept = Platform.values()
+                .filter { pr.optJSONObject("autoAccept")?.optBoolean(it.id, false) == true }
+                .associateWith { pr.optJSONObject("autoAcceptMinFare")?.optDouble(it.id, 0.0)?.takeIf { v -> !v.isNaN() } ?: 0.0 },
         )
     }
 }

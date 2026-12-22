@@ -93,6 +93,7 @@ export const DEFAULT_PREFS: AppPreferences = {
   detectionLab: false,
   screenReading: false,
   autoAccept: { rapido: false, uber: false, ola: false },
+  autoAcceptMinFare: { rapido: 30, uber: 100, ola: 100 },
   expenseMode: 'estimated',
   weekStartsOn: 1,
 };
@@ -125,7 +126,7 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
       'Reads ride-request notifications',
       'Optionally reads the on-screen offer card ',
       'Scores every offer against your rules',
-      'You accept inside Rapido, or let RidePilot tap Accept for offers that pass your rules (opt-in)',
+      'You accept inside Rapido, or let RidePilot tap Accept when the fare is high enough (opt-in)',
     ],
     limits: [
       'No public Rapido driver API exists, so detection relies on what the app exposes.',
@@ -144,7 +145,7 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
       'Reads trip-request notifications',
       'Optionally reads the on-screen trip request ',
       'Pickup distance and ETA aware',
-      'You accept inside Uber, or let RidePilot tap Accept for offers that pass your rules (opt-in)',
+      'You accept inside Uber, or let RidePilot tap Accept when the fare is high enough (opt-in)',
     ],
     limits: [
       "Uber's driver API is not available for this use, so detection is best-effort.",
@@ -163,7 +164,7 @@ export const PLATFORMS: Record<PlatformId, PlatformMeta> = {
       'Reads ride-request notifications',
       'Optionally reads the on-screen request ',
       'Scores every offer against your rules',
-      'You accept inside Ola, or let RidePilot tap Accept for offers that pass your rules (opt-in)',
+      'You accept inside Ola, or let RidePilot tap Accept when the fare is high enough (opt-in)',
     ],
     limits: [
       'No public Ola driver API exists, so detection is best-effort.',

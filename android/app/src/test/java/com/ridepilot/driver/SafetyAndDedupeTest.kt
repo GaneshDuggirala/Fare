@@ -71,7 +71,7 @@ class SafetyAndDedupeTest {
         val m = Regex("android:packageNames=\"([^\"]+)\"").find(xml)
         assertTrue("accessibility config must declare packageNames", m != null)
         assertEquals(Platform.allPackages, m!!.groupValues[1].split(',').toSet())
-        assertFalse("must not be able to perform gestures", xml.contains("canPerformGestures=\"true\""))
+        assertTrue("gestures are for AcceptTapper's single tap only", xml.contains("canPerformGestures=\"true\""))
     }
 
     /* ---------- the action guarantee: reading everywhere, one tap only in AcceptTapper ---------- */
@@ -97,10 +97,12 @@ class SafetyAndDedupeTest {
     @Test fun acceptTapperCanOnlyTapAccept() {
         val src = projectFile("src/main/java/com/ridepilot/driver/detect/AcceptTapper.kt").readLines()
             .map { it.substringBefore("//").trim() }.filter { !it.startsWith("*") && !it.startsWith("/*") }.joinToString("\n")
-        listOf("dispatchGesture", "ACTION_SET_TEXT", "GLOBAL_ACTION", "ACTION_SCROLL", "ACTION_LONG_CLICK").forEach {
+        listOf("ACTION_SET_TEXT", "GLOBAL_ACTION", "ACTION_SCROLL", "ACTION_LONG_CLICK").forEach {
             assertFalse("AcceptTapper must not use $it", src.contains(it))
         }
         assertEquals("exactly one performAction call", 1, Regex("performAction").findAll(src).count())
+        assertEquals("exactly one gesture tap", 1, Regex("dispatchGesture").findAll(src).count())
+        assertEquals("one stroke, no swipes", 1, Regex("addStroke").findAll(src).count())
     }
 
     @Test fun acceptLabelsMatchOnlyTheAcceptButton() {
@@ -116,17 +118,21 @@ class SafetyAndDedupeTest {
         assertTrue(com.ridepilot.driver.store.ConfigStore.parse(
             """{"calc":{"mileage":40,"fuelPrice":100,"maintenancePerKm":0.6},"platforms":{},"prefs":{}}""").autoAccept.isEmpty())
         val on = com.ridepilot.driver.store.ConfigStore.parse(
-            """{"calc":{"mileage":40,"fuelPrice":100,"maintenancePerKm":0.6},"platforms":{},"prefs":{"autoAccept":{"rapido":true,"uber":false}}}""").autoAccept
-        assertEquals(setOf(Platform.RAPIDO), on)
+            """{"calc":{"mileage":40,"fuelPrice":100,"maintenancePerKm":0.6},"platforms":{},"prefs":{"autoAccept":{"rapido":true,"uber":false},"autoAcceptMinFare":{"rapido":30}}}""").autoAccept
+        assertEquals(mapOf(Platform.RAPIDO to 30.0), on)
     }
 
     @Test fun autoAcceptGateAllowsOneAttemptPerOfferAndCoolsDown() {
-        com.ridepilot.driver.detect.AutoAcceptGate.reset()
-        assertTrue(com.ridepilot.driver.detect.AutoAcceptGate.allow(Platform.RAPIDO, "a", 100_000))
-        assertFalse(com.ridepilot.driver.detect.AutoAcceptGate.allow(Platform.RAPIDO, "a", 140_000)) // same offer
-        assertFalse(com.ridepilot.driver.detect.AutoAcceptGate.allow(Platform.RAPIDO, "b", 110_000)) // cooldown
-        assertTrue(com.ridepilot.driver.detect.AutoAcceptGate.allow(Platform.RAPIDO, "b", 130_000))
-        assertTrue(com.ridepilot.driver.detect.AutoAcceptGate.allow(Platform.UBER, "c", 110_000))   // per platform
+        val g = com.ridepilot.driver.detect.AutoAcceptGate
+        g.reset()
+        assertTrue(g.allow(Platform.RAPIDO, "a", 100_000))
+        assertFalse(g.allow(Platform.RAPIDO, "a", 100_100))      // too soon to retry
+        assertTrue(g.allow(Platform.RAPIDO, "a", 100_600))       // first tap failed: retry
+        g.result(Platform.RAPIDO, "a", true, 100_700)
+        assertFalse(g.allow(Platform.RAPIDO, "a", 105_000))      // already tapped this ride
+        assertFalse(g.allow(Platform.RAPIDO, "b", 110_000))      // cooldown after a success
+        assertTrue(g.allow(Platform.RAPIDO, "b", 125_000))
+        assertTrue(g.allow(Platform.UBER, "c", 110_000))         // per platform
     }
 
     @Test fun releaseManifestDeclaresNoInternet() {

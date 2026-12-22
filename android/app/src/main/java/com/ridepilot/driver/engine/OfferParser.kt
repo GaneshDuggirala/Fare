@@ -175,7 +175,7 @@ object OfferParser {
     private val RANGE_JOIN = Regex("^\\s*(?:-|–|—|to)\\s*$", RegexOption.IGNORE_CASE)
     private val RATE_SUFFIX = Regex("(?i)^\\s*(/|per\\s)\\s*(km|kilomet|hr|hour|min|mile)")
     private val HARD_EXCLUDE = Regex(
-        "(?i)(today|wallet|balance|goal|target|weekly|monthly|bonus|incentive|surge|boost|toll|\\btips?\\b|cashback|coins?|reward|" +
+        "(?i)(today|wallet|balance|goal|target|weekly|monthly|bonus|incentive|surge|(?<!\\bbike )(?<!\\bauto )(?<!\\bcab )(?<!\\bcar )boost|toll|\\btips?\\b|cashback|coins?|reward|" +
             "referral|minimum|cancell?ation|penalty|\\bfine\\b|\\bdue\\b|credit|discount|coupon|saved|insurance|subscription|" +
             "\\bplan\\b|\\bpass\\b|per km|/km|rate card|waiting charge|night charge|parking)",
     )

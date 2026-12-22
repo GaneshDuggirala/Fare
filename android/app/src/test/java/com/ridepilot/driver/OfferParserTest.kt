@@ -206,4 +206,26 @@ class OfferParserTest {
         OfferParser.classify(Platform.UBER, Source.ACCESSIBILITY, listOf(big), 1L)
         assertTrue("parser took too long", (System.nanoTime() - t0) / 1_000_000 < 1500)
     }
+
+    /* ---------- real Rapido Captain screens (from the driver's own phone, text transcribed from screenshots) ---------- */
+
+    private val addr1 = "Suraram - Malla Reddy Narayana Multispeciality Hospital, 2/181, Venkatarama Colony, Suraram, 500055"
+    private val addr2 = "Suraram - Primark DeStature, Bachupally-Kompally Main Road, Sundar Rao Nagar, Bahadurpally"
+
+    @Test fun rapidoInAppOrdersScreen_isReadAndFareIsFound() {
+        val o = offer(parse(Platform.RAPIDO, Source.ACCESSIBILITY,
+            "1 Order", "ON", "Go To", "Stay In", "₹36", "Bike Boost", "₹36", "0.5 km", addr1, "3.1 km", "(8 mins)", addr2, "Accept", "Home", "Orders"))
+        assertEquals(36.0, o.fare!!, 0.001)
+    }
+
+    @Test fun rapidoFloatingOverlayOnHomeScreen_isRead() {
+        val o = offer(parse(Platform.RAPIDO, Source.ACCESSIBILITY,
+            "Bike Boost", "₹36", "0.5 km", addr1, "3.1 km", "(8 mins)", addr2, "Accept", "See 1 more orders"))
+        assertEquals(36.0, o.fare!!, 0.001)
+    }
+
+    @Test fun rapidoOverlayWithOnlyFareAndAccept_stillReadable() {
+        val o = offer(parse(Platform.RAPIDO, Source.ACCESSIBILITY, "Bike Boost", "₹36", "1.0 km", "2.0 km", "Accept"))
+        assertEquals(36.0, o.fare!!, 0.001)
+    }
 }

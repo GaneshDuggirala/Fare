@@ -1,6 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
-import { Banner, Toggle, T, useConfirm } from '../design';
+import { Banner, NumberField, Toggle, T, useConfirm } from '../design';
 import { PLATFORMS } from '../domain/defaults';
 import { PlatformId } from '../domain/types';
 import { Native } from '../native/RidePilotNative';
@@ -21,6 +21,7 @@ export function AutoAcceptControl({ id, testID }: { id: PlatformId; testID?: str
   const toast = useUi(s => s.toast);
   const { ask, node } = useConfirm();
   const name = PLATFORMS[id].name;
+  const minFare = useSettings(s => s.prefs.autoAcceptMinFare?.[id] ?? 0);
 
   const apply = (v: boolean) => {
     const next = { ...(prefs.autoAccept ?? { rapido: false, uber: false, ola: false }), [id]: v };
@@ -44,14 +45,14 @@ export function AutoAcceptControl({ id, testID }: { id: PlatformId; testID?: str
       <Toggle
         testID={testID ?? `auto-accept-${id}`}
         label={`Auto-accept on ${name}`}
-        sub="Taps Accept for offers that pass every rule you set"
+        sub="Taps Accept when the fare is at least your minimum"
         value={on}
         onChange={v =>
           v
             ? ask(
                 {
                   title: `Auto-accept ${name} offers?`,
-                  body: `RidePilot will tap Accept inside the ${PLATFORMS[id].appName} app, but only for offers whose verdict is Go: every required and preferred rule you set passes and nothing is unknown. It acts once per offer and you get a notification each time.\n\nThis needs the Accessibility permission. ${name}'s terms may not allow automation and your account could be restricted. This is your decision and your risk. Switch it off any time.`,
+                  body: `RidePilot will tap Accept inside the ${PLATFORMS[id].appName} app, on the offer card or the floating pop-up, whenever the fare is ₹${minFare} or more. Only the price is checked. It taps once per ride and notifies you each time.\n\nThis needs the Accessibility permission. ${name}'s terms may not allow automation and your account could be restricted. This is your decision and your risk. Switch it off any time.`,
                   confirmLabel: 'I understand, turn on',
                 },
                 () => apply(true),
@@ -59,8 +60,9 @@ export function AutoAcceptControl({ id, testID }: { id: PlatformId; testID?: str
             : apply(false)
         }
       />
+      <NumberField testID={`auto-accept-min-${id}`} label="Accept when fare is at least" prefix="₹" min={0} value={minFare} onChange={v => setPrefs({ autoAcceptMinFare: { ...(prefs.autoAcceptMinFare ?? { rapido: 30, uber: 100, ola: 100 }), [id]: v ?? 0 } })} />
       {on && !prefs.screenReading ? <Banner kind="warn" title="Screen reading is off" body="Auto-accept needs screen reading. Turn it on under Permissions." /> : null}
-      {on ? <T v="caption" color="dim" style={{ marginBottom: 8 }}>Tip: set strict rules first. Auto-accept never taps on Review or Skip offers.</T> : null}
+      {on ? <T v="caption" color="dim" style={{ marginBottom: 8 }}>Only the fare is checked. Pickup distance and other rules are ignored by auto-accept.</T> : null}
     </View>
   );
 }

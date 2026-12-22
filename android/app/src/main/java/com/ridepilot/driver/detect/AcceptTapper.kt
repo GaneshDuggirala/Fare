@@ -1,5 +1,9 @@
 package com.ridepilot.driver.detect
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
 
@@ -27,18 +31,29 @@ object AcceptTapper {
         return t in LABELS
     }
 
-    /** Finds the Accept button in the given window roots and taps it. Returns true if a tap was performed. */
-    fun tap(roots: List<AccessibilityNodeInfo>): Boolean {
+    /**
+     * Finds the Accept button in the given window roots (in-app card or the floating overlay) and taps it.
+     * First a normal click on the button; if the app exposes no clickable node, one tap at its centre.
+     * Returns true if a tap was performed.
+     */
+    fun tap(service: AccessibilityService, roots: List<AccessibilityNodeInfo>): Boolean {
         for (root in roots) {
-            val node = find(root, 0, intArrayOf(900)) ?: continue
+            val node = find(root, 0, intArrayOf(1200)) ?: continue
             var target: AccessibilityNodeInfo? = node
             var hops = 0
-            while (target != null && !target.isClickable && hops < 3) {
+            while (target != null && !target.isClickable && hops < 4) {
                 target = target.parent
                 hops++
             }
-            if (target != null && target.isClickable && target.isEnabled) {
-                if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            if (target != null && target.isClickable && target.isEnabled &&
+                target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ) return true
+            val r = Rect()
+            node.getBoundsInScreen(r)
+            if (!r.isEmpty) {
+                val path = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
+                val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build()
+                if (service.dispatchGesture(g, null, null)) return true
             }
         }
         return false

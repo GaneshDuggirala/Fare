@@ -53,7 +53,7 @@ jobs:
       - run: chmod +x android/gradlew
       - name: Kotlin unit tests
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --console=plain
+        run: ./gradlew :app:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a --console=plain
       - name: Build release APK
         working-directory: android
         env:
@@ -61,7 +61,7 @@ jobs:
           RIDEPILOT_KEYSTORE_PASSWORD: ${{ secrets.RIDEPILOT_KEYSTORE_PASSWORD }}
           RIDEPILOT_KEY_ALIAS: ${{ secrets.RIDEPILOT_KEY_ALIAS }}
           RIDEPILOT_KEY_PASSWORD: ${{ secrets.RIDEPILOT_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --console=plain
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain
       - name: Name the APK
         run: |
           mkdir -p dist

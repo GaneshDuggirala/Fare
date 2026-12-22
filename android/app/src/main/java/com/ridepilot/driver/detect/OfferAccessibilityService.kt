@@ -70,7 +70,7 @@ class OfferAccessibilityService : AccessibilityService() {
             if (lastHash[pkg] == hash && now - (lastAt[pkg] ?: 0) < SAME_SCREEN_MS) return
             lastHash[pkg] = hash
             lastAt[pkg] = now
-            OfferPipeline.handle(this, platform, Source.ACCESSIBILITY, fragments, now, tapAccept = { AcceptTapper.tap(roots) })
+            OfferPipeline.handle(this, platform, Source.ACCESSIBILITY, fragments, now, tapAccept = { AcceptTapper.tap(this, roots) })
         } catch (t: Throwable) {
             Health.noteError(this, "screen: ${t.javaClass.simpleName} ${t.message}")
         }

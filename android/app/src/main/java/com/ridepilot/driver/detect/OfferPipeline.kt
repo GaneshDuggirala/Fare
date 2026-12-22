@@ -25,21 +25,38 @@ object RidePilotEvents {
     }
 }
 
-/** One attempt per offer, and a cooldown per platform so a re-rendered card can never be tapped twice. */
+/**
+ * Keeps auto-accept to one successful tap per ride: retries a failed tap a few times (the button may not be
+ * rendered yet), never taps the same ride twice, and pauses after a success so a re-rendered card cannot be
+ * tapped again.
+ */
 object AutoAcceptGate {
     private const val COOLDOWN_MS = 20_000L
-    private val lastAt = HashMap<Platform, Long>()
-    private val lastId = HashMap<Platform, String>()
+    private const val RETRY_GAP_MS = 400L
+    private const val MAX_ATTEMPTS = 6
+    private class S(var id: String, var attempts: Int, var lastAttemptAt: Long, var done: Boolean)
+    private val state = HashMap<Platform, S>()
+    private val lastSuccessAt = HashMap<Platform, Long>()
 
     @Synchronized fun allow(platform: Platform, offerId: String, now: Long): Boolean {
-        if (lastId[platform] == offerId) return false
-        if (now - (lastAt[platform] ?: 0L) < COOLDOWN_MS) return false
-        lastId[platform] = offerId
-        lastAt[platform] = now
+        val s = state[platform]
+        if (s != null && s.id == offerId) {
+            if (s.done || s.attempts >= MAX_ATTEMPTS || now - s.lastAttemptAt < RETRY_GAP_MS) return false
+            s.attempts++; s.lastAttemptAt = now
+            return true
+        }
+        if (now - (lastSuccessAt[platform] ?: 0L) < COOLDOWN_MS) return false
+        state[platform] = S(offerId, 1, now, false)
         return true
     }
 
-    @Synchronized fun reset() { lastAt.clear(); lastId.clear() }
+    @Synchronized fun result(platform: Platform, offerId: String, tapped: Boolean, now: Long) {
+        if (!tapped) return
+        state[platform]?.takeIf { it.id == offerId }?.done = true
+        lastSuccessAt[platform] = now
+    }
+
+    @Synchronized fun reset() { state.clear(); lastSuccessAt.clear() }
 }
 
 enum class Outcome { DISABLED, NOT_OFFER, WITHDRAWN, NEW_OFFER, UPDATED_OFFER, DUPLICATE }
@@ -91,10 +108,26 @@ object OfferPipeline {
                 val withdrawn = Health.lastOfferWithdrawn(ctx, platform)
                 val offer: Offer
                 val outcome: Outcome
-                when (val r = if (source == Source.SIMULATION) Dedupe.Result.New else Dedupe.reconcile(last, withdrawn, c.offer)) {
-                    is Dedupe.Result.Duplicate -> return Outcome.DUPLICATE
-                    is Dedupe.Result.Same -> { offer = r.merged; outcome = Outcome.UPDATED_OFFER }
+                val reconcile = if (source == Source.SIMULATION) Dedupe.Result.New else Dedupe.reconcile(last, withdrawn, c.offer)
+                when (reconcile) {
+                    is Dedupe.Result.Duplicate -> { offer = last!!; outcome = Outcome.DUPLICATE }
+                    is Dedupe.Result.Same -> { offer = reconcile.merged; outcome = Outcome.UPDATED_OFFER }
                     is Dedupe.Result.New -> { offer = c.offer; outcome = Outcome.NEW_OFFER }
+                }
+                // Auto-accept first, before anything slow: offers expire in seconds. Price only.
+                var tapped: Boolean? = null
+                val minFare = cfg.autoAccept[platform]
+                if (tapAccept != null && source == Source.ACCESSIBILITY && minFare != null && offer.fare != null && offer.fare >= minFare &&
+                    AutoAcceptGate.allow(platform, offer.id, now)
+                ) {
+                    val ok = runCatching { tapAccept() }.getOrDefault(false)
+                    AutoAcceptGate.result(platform, offer.id, ok, now)
+                    tapped = ok
+                    if (ok) Alerts.notifyAutoAccepted(ctx, offer)
+                }
+                if (outcome == Outcome.DUPLICATE) {
+                    if (tapped == true) { OfferInbox.appendAutoAccept(ctx, offer.id, true, now); RidePilotEvents.emit("ridepilot:inbox") }
+                    return Outcome.DUPLICATE
                 }
                 val eval = if (cfg.configured) {
                     Evaluator.evaluate(offer, pcfg.rules, pcfg.calc)
@@ -108,14 +141,7 @@ object OfferPipeline {
                 if (Alerts.shouldAlert(cfg, eval.verdict, now)) {
                     Alerts.postOffer(ctx, offer, eval, cfg.configured, silentUpdate = outcome == Outcome.UPDATED_OFFER)
                 }
-                if (tapAccept != null && cfg.configured && source == Source.ACCESSIBILITY &&
-                    platform in cfg.autoAccept && eval.verdict == com.ridepilot.driver.engine.Verdict.ACCEPTABLE &&
-                    AutoAcceptGate.allow(platform, offer.id, now)
-                ) {
-                    val tapped = runCatching { tapAccept() }.getOrDefault(false)
-                    OfferInbox.appendAutoAccept(ctx, offer.id, tapped, now)
-                    if (tapped) Alerts.notifyAutoAccepted(ctx, offer)
-                }
+                if (tapped == true) OfferInbox.appendAutoAccept(ctx, offer.id, true, now)
                 RidePilotEvents.emit("ridepilot:inbox")
                 return outcome
             }

@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Reads the three supported driver apps and, only if the driver enabled auto-accept for a platform and the offer
-  passes every rule they set, taps that app's own Accept button (AcceptTapper). No canPerformGestures.
+  has a fare at or above the minimum they set, taps that app's own Accept button (AcceptTapper). Gestures are
+  used only by AcceptTapper, for one tap on that button when the app exposes no clickable node.
   The OS restricts this service to those apps via android:packageNames, so no other app's screen is delivered.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="250"
     android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:packageNames="com.rapido.rider,com.ubercab.driver,com.olacabs.oladriver"
     android:isAccessibilityTool="false"

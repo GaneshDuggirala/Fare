@@ -32,7 +32,13 @@ export interface NativeConfig {
     belowThresholdAlerts: boolean;
     mutedUntil: number | null;
   };
-  prefs: { screenReading: boolean; detectionLab: boolean; haptics: boolean; autoAccept: Record<PlatformId, boolean> };
+  prefs: {
+    screenReading: boolean;
+    detectionLab: boolean;
+    haptics: boolean;
+    autoAccept: Record<PlatformId, boolean>;
+    autoAcceptMinFare: Record<PlatformId, number>;
+  };
 }
 
 export interface ConfigInput {
@@ -74,6 +80,11 @@ export function compileNativeConfig(i: ConfigInput): NativeConfig {
       detectionLab: i.prefs.detectionLab,
       haptics: i.prefs.haptics,
       // Only effective while screen reading is on and the platform is enabled and on duty.
+      autoAcceptMinFare: {
+        rapido: i.prefs.autoAcceptMinFare?.rapido ?? 0,
+        uber: i.prefs.autoAcceptMinFare?.uber ?? 0,
+        ola: i.prefs.autoAcceptMinFare?.ola ?? 0,
+      },
       autoAccept: {
         rapido: autoOn('rapido'),
         uber: autoOn('uber'),

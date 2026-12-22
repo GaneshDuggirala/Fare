@@ -244,6 +244,8 @@ export interface AppPreferences {
    * driver set. Off by default; needs screen reading. May breach a platform's terms: the driver's choice.
    */
   autoAccept: Record<PlatformId, boolean>;
+  /** Price-only auto-accept: tap Accept when the fare is at least this many rupees. */
+  autoAcceptMinFare: Record<PlatformId, number>;
   expenseMode: 'estimated' | 'logged';
   /** 0 = Sunday … 6; weeks in analytics start here. */
   weekStartsOn: 0 | 1;
