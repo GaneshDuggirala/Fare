@@ -1,68 +1,33 @@
-# Ride Fare Filter — Android source project
+# RidePilot
 
-A starter Android app for testing fare notifications. It uses Android Accessibility Service to read visible text from likely ride-driver apps and notifies when a detected rupee amount is at least the configured minimum. It **does not click, accept, reject, or book rides**.
+<img src="docs/logo.png" width="96" alt="RidePilot logo" />
 
-## What is included
+Fare intelligence for **Rapido, Uber and Ola** drivers. RidePilot reads incoming ride offers on your phone, scores them against rules you set (fare, ₹/km, ₹/hour, pickup distance, net profit) and tells you **Go / Review / Skip** with reasons. It tracks earnings, history and targets. Everything is local: no account, no server, and the release build has no internet permission.
 
-- Minimum fare setting (default ₹200)
-- Accessibility-service opt-in screen
-- Notification test button
-- Basic fare text detection for ₹ / INR / Rs amounts
-- Basic duplicate-alert throttling
+## Download
 
-## Requirements
+Every push to `main` is built by GitHub Actions. Get the APK from **Releases** (or the workflow run's artifacts) and install it.
+Android 13+ may grey out Notification access for sideloaded apps: open *App info → ⋮ → Allow restricted settings*.
 
-- Windows 10/11
-- Android Studio (stable release)
-- Android SDK Platform 35 installed through SDK Manager
-- JDK 17 (Android Studio's bundled JBR is usually suitable)
-- Android phone and USB cable for optional USB debugging
+## Auto-accept (optional, off by default)
 
-## Build the APK
+Per platform, you can let RidePilot tap the driver app's own **Accept** button, but only for offers whose verdict is **Go** (every rule you set passes). It needs the Accessibility permission, acts once per offer, notifies you each time and can be switched off any time. Platforms' terms may restrict automation; use is at your own risk.
 
-1. Extract this ZIP to a simple folder, for example `C:\Projects\RideFareFilter`.
-2. Install Android Studio from https://developer.android.com/studio.
-3. Open Android Studio → **Open** → select the extracted `RideFareFilter` folder (the folder containing `settings.gradle`).
-4. If prompted, install the Android SDK Platform 35 and accept the Gradle sync prompts. Let Gradle download its plugins on first sync.
-5. Wait for **Gradle Sync** to finish. If Android Studio reports a JDK issue, open Settings → Build, Execution, Deployment → Build Tools → Gradle and select the bundled JDK (JBR 17).
-6. To build: **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
-7. When complete, click **Locate** in the build notification. The debug APK is normally at:
-   `app\build\outputs\apk\debug\app-debug.apk`
+## How detection works
 
-This is a source ZIP, not a precompiled APK. Gradle needs internet access on the first build.
+`NotificationListenerService` (primary) and an opt-in `AccessibilityService` scoped by Android to `com.rapido.rider`, `com.ubercab.driver` and `com.olacabs.oladriver` feed one Kotlin pipeline: parse, de-duplicate, evaluate, alert, store. See `docs/`.
 
-## Install on your phone
+**Honest limits:** detection was built from public information and tested with synthetic offers; it has not been validated against live driver accounts. Use *Detection Lab* and the simulator to verify on your phone with your app versions.
 
-### Option A — Android Studio
-1. Enable Developer options on the phone: Settings → About phone → tap **Build number** seven times (wording varies by manufacturer).
-2. In Developer options, enable **USB debugging**.
-3. Connect the phone by USB and approve the debugging prompt.
-4. Select your phone in Android Studio's device list and press **Run**.
+## Develop
 
-### Option B — copy the APK
-1. Copy `app-debug.apk` to your phone.
-2. Open it and allow installation from that source if Android asks.
-3. Install and launch **Ride Fare Filter**.
+```
+npm ci
+npm run typecheck && npm run lint && npm test
+cd android && ./gradlew :app:testDebugUnitTest
+cd android && ./gradlew :app:assembleRelease
+```
 
-## Test it
+Needs JDK 21, Android SDK 37 (build-tools 37.0.0), NDK 28.2.13676358. Release signing: see `docs/RELEASING.md`.
 
-1. Open the app and set a minimum fare (for example `200`); tap **Save minimum fare**.
-2. Tap **Send test notification**. If no notification appears, check Android Settings → Apps → Ride Fare Filter → Notifications.
-3. Tap **Enable Accessibility Service**, find **Ride Fare Filter**, and enable it. Read the system disclosure carefully; the service can inspect visible text in windows while enabled.
-4. Open a supported driver app while safely parked. Wait for an incoming offer whose fare is visible as readable text.
-5. If the detected fare is at least your minimum, the app should send a notification. It may miss offers if the app draws the fare as an image, hides text from accessibility, uses a different currency format, or the package name isn't matched.
-6. Disable the accessibility service when you finish testing.
-
-## Troubleshooting
-
-- **Gradle sync fails:** use a stable internet connection and the bundled JDK 17 in Android Studio.
-- **SDK 35 missing:** Android Studio → Tools → SDK Manager → SDK Platforms → install Android 15 / API 35.
-- **No fare alerts:** check the service is enabled, notifications are allowed, and your driver app package name includes `uber`, `ola`, or `rapido`. Fare detection is intentionally basic; collect a sample screen's visible text and adapt the parser for that layout.
-- **Build error about Gradle version:** Android Studio may prompt you to upgrade the Gradle wrapper/plugin. Accept a compatible suggested upgrade. This ZIP omits the wrapper JAR; Android Studio can open the project and use its installed Gradle tooling.
-
-## Important limitations and safety
-
-- This is an early test project and has not been validated against live Uber, Ola, or Rapido screens.
-- Accessibility event text varies by app, OS version, language, and UI version. It can produce false positives or miss offers.
-- Use only with your informed consent and while stationary. Never interact with the phone while driving.
-- Check each platform's driver terms and local rules before using third-party accessibility tools. This project does not automate accepting rides.
+MIT licensed. Not affiliated with Rapido, Uber or Ola.

@@ -1,0 +1,119 @@
+{
+  "_comment": "Golden cases shared by the TypeScript engine (Jest) and the Kotlin engine (JUnit). Expected numbers were calculated by hand, see docs/ENGINE.md. Metrics are compared to 2 decimals.",
+  "defaults": {
+    "mileage": 40,
+    "fuelPrice": 100,
+    "maintenancePerKm": 0.6,
+    "assumedSpeedKmph": 22,
+    "perKmBasis": "total",
+    "earningsBasis": "gross",
+    "commissionPct": null,
+    "rules": [
+      { "id": "minFare", "label": "Minimum fare", "metric": "fare", "op": ">=", "value": 80, "strictness": "must" },
+      { "id": "minPerKm", "label": "Minimum earnings per km", "metric": "perKm", "op": ">=", "value": 12, "strictness": "prefer" },
+      { "id": "minPerHour", "label": "Minimum earnings per hour", "metric": "perHour", "op": ">=", "value": 200, "strictness": "prefer" },
+      { "id": "maxPickupKm", "label": "Maximum pickup distance", "metric": "pickupKm", "op": "<=", "value": 3, "strictness": "must" }
+    ]
+  },
+  "cases": [
+    {
+      "name": "good short bike ride passes every rule",
+      "offer": { "fare": 142, "pickupDistanceKm": 1.2, "pickupEtaMin": 5, "tripDistanceKm": 6.1, "tripDurationMin": 22 },
+      "expect": {
+        "verdict": "ACCEPTABLE",
+        "metrics": { "totalKm": 7.3, "totalMin": 27, "fuelCost": 18.25, "maintenance": 4.38, "netEarnings": 119.37, "perKm": 19.45, "perHour": 315.56 },
+        "outcomes": { "minFare": "pass", "minPerKm": "pass", "minPerHour": "pass", "maxPickupKm": "pass" }
+      }
+    },
+    {
+      "name": "low fare and far pickup are required-rule failures",
+      "offer": { "fare": 62, "pickupDistanceKm": 3.8, "pickupEtaMin": 14, "tripDistanceKm": 2.4, "tripDurationMin": 11 },
+      "expect": {
+        "verdict": "REJECT",
+        "metrics": { "totalKm": 6.2, "perKm": 10 },
+        "outcomes": { "minFare": "fail", "minPerKm": "fail", "maxPickupKm": "fail" }
+      }
+    },
+    {
+      "name": "missing trip distance makes per-km unknown, so REVIEW",
+      "offer": { "fare": 118, "pickupDistanceKm": 0.9, "pickupEtaMin": 4, "tripDistanceKm": null, "tripDurationMin": null },
+      "expect": {
+        "verdict": "REVIEW",
+        "metrics": { "totalKm": null, "perKm": null, "perHour": null },
+        "outcomes": { "minFare": "pass", "minPerKm": "unknown", "minPerHour": "unknown", "maxPickupKm": "pass" }
+      }
+    },
+    {
+      "name": "only preferred rules fail -> REVIEW",
+      "offer": { "fare": 100, "pickupDistanceKm": 1, "pickupEtaMin": 4, "tripDistanceKm": 10, "tripDurationMin": 30 },
+      "expect": {
+        "verdict": "REVIEW",
+        "metrics": { "totalKm": 11, "totalMin": 34, "perKm": 9.09, "perHour": 176.47 },
+        "outcomes": { "minFare": "pass", "minPerKm": "fail", "minPerHour": "fail", "maxPickupKm": "pass" }
+      }
+    },
+    {
+      "name": "fare exactly at the minimum passes (>=)",
+      "offer": { "fare": 80, "pickupDistanceKm": 0.5, "pickupEtaMin": 2, "tripDistanceKm": 4.5, "tripDurationMin": 15 },
+      "expect": {
+        "verdict": "ACCEPTABLE",
+        "metrics": { "totalKm": 5, "perKm": 16 },
+        "outcomes": { "minFare": "pass", "minPerKm": "pass", "maxPickupKm": "pass" }
+      }
+    },
+    {
+      "name": "no active rules -> ACCEPTABLE",
+      "rules": [],
+      "offer": { "fare": 10, "pickupDistanceKm": 9, "pickupEtaMin": 30, "tripDistanceKm": 1, "tripDurationMin": 5 },
+      "expect": { "verdict": "ACCEPTABLE", "outcomes": {} }
+    },
+    {
+      "name": "commission makes net profit fail a required rule",
+      "commissionPct": 20,
+      "rules": [
+        { "id": "minNetProfit", "label": "Minimum net profit", "metric": "netProfit", "op": ">=", "value": 100, "strictness": "must" }
+      ],
+      "offer": { "fare": 150, "pickupDistanceKm": 1, "pickupEtaMin": 5, "tripDistanceKm": 9, "tripDurationMin": 30 },
+      "expect": {
+        "verdict": "REJECT",
+        "metrics": { "totalKm": 10, "fuelCost": 25, "maintenance": 6, "platformDeduction": 30, "netEarnings": 89 },
+        "outcomes": { "minNetProfit": "fail" }
+      }
+    },
+    {
+      "name": "duration is estimated from assumed speed when the platform shows none",
+      "offer": { "fare": 90, "pickupDistanceKm": 0.5, "pickupEtaMin": null, "tripDistanceKm": 4.5, "tripDurationMin": null },
+      "expect": {
+        "verdict": "ACCEPTABLE",
+        "metrics": { "totalKm": 5, "totalMin": 13.64, "perHour": 396 },
+        "outcomes": { "minFare": "pass", "minPerHour": "pass" }
+      }
+    },
+    {
+      "name": "net basis uses net earnings for per-km",
+      "earningsBasis": "net",
+      "rules": [
+        { "id": "minPerKm", "label": "Minimum earnings per km", "metric": "perKm", "op": ">=", "value": 15, "strictness": "must" }
+      ],
+      "offer": { "fare": 142, "pickupDistanceKm": 1.2, "pickupEtaMin": 5, "tripDistanceKm": 6.1, "tripDurationMin": 22 },
+      "expect": {
+        "verdict": "ACCEPTABLE",
+        "metrics": { "netPerKm": 16.35 },
+        "outcomes": { "minPerKm": "pass" }
+      }
+    },
+    {
+      "name": "trip basis ignores pickup distance in per-km",
+      "perKmBasis": "trip",
+      "rules": [
+        { "id": "minPerKm", "label": "Minimum earnings per km", "metric": "perKm", "op": ">=", "value": 20, "strictness": "must" }
+      ],
+      "offer": { "fare": 142, "pickupDistanceKm": 1.2, "pickupEtaMin": 5, "tripDistanceKm": 6.1, "tripDurationMin": 22 },
+      "expect": {
+        "verdict": "ACCEPTABLE",
+        "metrics": { "perKm": 23.28 },
+        "outcomes": { "minPerKm": "pass" }
+      }
+    }
+  ]
+}
